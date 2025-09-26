@@ -1,0 +1,71 @@
+services:
+  mqtt_broker:
+    image: eclipse-mosquitto:2.0.15
+    container_name: mqtt_broker
+    restart: always
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/data:/mosquitto/data
+
+  db:
+    image: postgres:14
+    container_name: postgres_db
+    restart: always
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: metrics_db
+    volumes:
+      - ./postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  collector:
+    build:
+      context: ./collector
+      dockerfile: Dockerfile
+    container_name: metrics_collector
+    restart: always
+    depends_on:
+      - mqtt_broker
+    command: ["php", "collector.php"]
+
+  api_listener:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: metrics_api_listener
+    restart: always
+    depends_on:
+      - db
+      - mqtt_broker
+    command: php mqtt_listener.php
+
+  api_web:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: metrics_api_web
+    restart: always
+    depends_on:
+      - db
+    ports:
+      - "8000:80"
+    command: php -S 0.0.0.0:80 rest_api.php
+
+  web:
+    image: php:8.3-cli-alpine
+    container_name: metrics_web_app
+    working_dir: /var/www/html
+    ports:
+      - "80:80"
+    depends_on:
+      - api_web
+    volumes:
+      - ./web:/var/www/html
+    command: php -S 0.0.0.0:80
+
+volumes:
+  postgres-data:
